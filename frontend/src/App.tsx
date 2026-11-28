@@ -12,6 +12,7 @@ function App() {
     const [sessions, setSessions] = useState<StudySession[]>([])
     const [companionMessage, setCompanionMessage] = useState('')
     const [isPopping, setIsPopping] = useState(false)
+    const [errorMessage, setErrorMessage] = useState('')
 
 
     useEffect(() => {
@@ -62,9 +63,16 @@ function App() {
 
     useEffect(() => {
         fetch('http://localhost:8080/api/sessions')
-            .then(response => response.json())
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Failed to load sessions')
+                }
+                return response.json()
+            })
             .then(data => setSessions(data))
-
+            .catch(() => {
+                setErrorMessage('Unable to load study sessions.')
+            })
     }, [])
 
     const minutes = Math.floor(seconds / 60)
@@ -170,16 +178,19 @@ function App() {
 
 
     const handleTimer = () => {
-        if(isRunning) {
+        if (isRunning) {
+            const startTime = Number(localStorage.getItem("studyStartTime"))
+            const duration = Math.floor((Date.now() - startTime) / 1000)
+
             setIsRunning(false)
             localStorage.removeItem("studyStartTime")
 
-            if(seconds < 5 || seconds > MAX_SESSION_SECONDS){
+            if(duration < 5 || duration > MAX_SESSION_SECONDS){
                 setSeconds(0)
             }
             else {
                 const session = {
-                    durationSeconds: seconds
+                    durationSeconds: duration
                 }
 
                 fetch('http://localhost:8080/api/sessions', {
@@ -189,12 +200,21 @@ function App() {
                     },
                     body: JSON.stringify(session)
                 })
-                    .then(response => response.json())
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error('Failed to save session')
+                        }
+                        return response.json()
+                    })
                     .then(savedSession => {
-                        setSessions((sessions) => [...sessions, savedSession])
+                        setSessions(sessions => [...sessions, savedSession])
+                        setLastSession(duration)
+                        setErrorMessage('')
+                    })
+                    .catch(() => {
+                        setErrorMessage('Unable to save study session.')
                     })
 
-                setLastSession(seconds)
                 setSeconds(0)
             }
         }
@@ -236,7 +256,12 @@ function App() {
             <p>{String(minutes).padStart(2,'0')}:
                 {String(remainingSeconds).padStart(2,'0')}
             </p>
-            <button onClick={handleTimer}>Button</button>
+            <button onClick={handleTimer}>
+                {isRunning? 'Stop' : 'Start'}
+            </button>
+            {errorMessage && (
+                <p style={{ color: 'red' }}>{errorMessage}</p>
+            )}
             <p>Total XP: {totalXP}</p>
             <p>Last Session: {lastSession} seconds</p>
             <p>Total Study Time: {totalMinutes} minutes</p>
